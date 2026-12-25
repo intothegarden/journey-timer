@@ -4,6 +4,7 @@ A single-page, client-side timer with a nature-themed journey animation. Hosted 
 
 - **Start** begins timing from now, or from an earlier time today chosen in the time picker.
 - The start time is saved in `localStorage`, so reloading the page keeps the timer running.
+- **Intensity** (1–20, set before starting) scales the height of the hills: about 1–7 is mild (gentle hills), 8–12 moderate, 13–20 intense (a tall mountain). The timings stay the same.
 - A little cart rides a stepped track through the hills:
 
 | Elapsed    | Height |

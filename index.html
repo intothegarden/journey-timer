@@ -69,6 +69,9 @@
 
         .controls label { display: flex; gap: 0.5rem; align-items: center; }
 
+        input[type="range"] { accent-color: #3b7d3a; width: 140px; }
+        .intensity-val { min-width: 7.5em; text-align: left; font-variant-numeric: tabular-nums; }
+
         input[type="time"] {
             font: inherit;
             padding: 0.4rem 0.6rem;
@@ -139,6 +142,10 @@
     <div class="controls" id="controls">
         <label>Start from
             <input type="time" id="start-time" step="60">
+        </label>
+        <label id="intensity-wrap">Intensity
+            <input type="range" id="intensity" min="1" max="20" step="1" value="10">
+            <span class="intensity-val" id="intensity-val">10 · moderate</span>
         </label>
         <button id="start-btn">Start</button>
         <p class="hint" id="hint">Leave blank to start now, or pick an earlier time today.</p>
@@ -256,7 +263,12 @@
     const NAMES = ['Meadow', 'Foothills', 'Ridge', 'Summit'];
 
     // ---- scene geometry ----
-    const X0 = 30, X1 = 925, BASE_Y = 440, STEP_H = 75, BOTTOM = 520;
+    const X0 = 30, X1 = 925, BASE_Y = 440, BOTTOM = 520;
+    // intensity 1–20 sets the height of each step: gentle hills to a tall mountain
+    const MIN_STEP = 18, MAX_STEP = 106;
+    const stepFor = i => MIN_STEP + (i - 1) * (MAX_STEP - MIN_STEP) / 19;
+    const intensityWord = i => i <= 7 ? 'mild' : i <= 12 ? 'moderate' : 'intense';
+    let STEP_H = stepFor(10);
     // ramps get a little extra width on screen so the climbs aren't sheer cliffs
     const RAMP_EXTRA = 0.09;
     const visual = t => {
@@ -280,21 +292,11 @@
     }
     const yOf = t => BASE_Y - heightAt(t) * STEP_H;
 
-    // ---- build static track ----
+    // ---- build the track for the current step height ----
     const SAMPLE = 0.004;
-    const pts = [];
-    for (let t = 0; t <= END + 1e-9; t += SAMPLE) pts.push([xOf(t), yOf(t)]);
+    let pts = [];
     const toPath = list => list.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
-    const fullPath = toPath(pts);
     const $ = id => document.getElementById(id);
-    $('sleepers').setAttribute('d', fullPath);
-    $('grass').setAttribute('d', `M0,${BASE_Y} ` + fullPath.replace(/^M/, 'L') + ` L1000,${BASE_Y}`);
-    $('rail-ahead').setAttribute('d', fullPath);
-    $('terrain').setAttribute('d',
-        `M0,${BASE_Y} L${X0},${BASE_Y} ` + toPath(pts).slice(1).replace(/^/, 'L') +
-        ` L1000,${BASE_Y} L1000,${BOTTOM} L0,${BOTTOM} Z`);
-
-    // decorations: trees and flowers placed on the terraces
     const svgNS = 'http://www.w3.org/2000/svg';
     function place(parent, ref, t, dy, scale, fill) {
         const u = document.createElementNS(svgNS, 'use');
@@ -303,7 +305,22 @@
         if (fill) u.setAttribute('fill', fill);
         parent.appendChild(u);
     }
+
+    function buildTrack(intensity) {
+    STEP_H = stepFor(intensity);
+    pts = [];
+    for (let t = 0; t <= END + 1e-9; t += SAMPLE) pts.push([xOf(t), yOf(t)]);
+    const fullPath = toPath(pts);
+    $('sleepers').setAttribute('d', fullPath);
+    $('grass').setAttribute('d', `M0,${BASE_Y} ` + fullPath.replace(/^M/, 'L') + ` L1000,${BASE_Y}`);
+    $('rail-ahead').setAttribute('d', fullPath);
+    $('terrain').setAttribute('d',
+        `M0,${BASE_Y} L${X0},${BASE_Y} ` + toPath(pts).slice(1).replace(/^/, 'L') +
+        ` L1000,${BASE_Y} L1000,${BOTTOM} L0,${BOTTOM} Z`);
+
+    // decorations: trees and flowers placed on the terraces
     const back = $('decor-back'), front = $('decor-front');
+    back.replaceChildren(); front.replaceChildren(); $('ticks').replaceChildren();
     [[0.15, 'oak', 0.9], [0.38, 'pine', 0.8], [0.72, 'pine', 1], [0.85, 'oak', 0.8],
      [1.25, 'pine', 1.1], [1.75, 'pine', 0.9], [2.0, 'oak', 1], [2.35, 'pine', 1.2],
      [2.7, 'pine', 0.9], [3.4, 'oak', 1.1], [3.7, 'pine', 0.9], [4.3, 'pine', 1],
@@ -322,10 +339,20 @@
         el.textContent = txt;
         $('ticks').appendChild(el);
     });
+    }
 
     // ---- state ----
     const KEY = 'journey-timer-start';
+    const IKEY = 'journey-timer-intensity';
     let start = Number(localStorage.getItem(KEY)) || null;
+    let intensity = Number(localStorage.getItem(IKEY)) || 10;
+    const showIntensity = i => { $('intensity-val').textContent = `${i} · ${intensityWord(i)}`; };
+    $('intensity').addEventListener('input', e => {
+        const i = Number(e.target.value);
+        showIntensity(i);
+        buildTrack(i);
+        drawCart(0);
+    });
     let timerId = null;
 
     const pad = n => String(n).padStart(2, '0');
@@ -382,14 +409,20 @@
             btn.textContent = 'Stop';
             btn.classList.add('stop');
             $('start-time').parentElement.style.display = 'none';
+            $('intensity-wrap').style.display = 'none';
             $('hint').textContent = '';
-            $('started').textContent = `Started at ${fmtClock(new Date(start))}`;
+            buildTrack(intensity);
+            $('started').textContent = `Started at ${fmtClock(new Date(start))} · intensity ${intensity} (${intensityWord(intensity)})`;
             tick();
             timerId = setInterval(tick, 1000);
         } else {
             btn.textContent = 'Start';
             btn.classList.remove('stop');
             $('start-time').parentElement.style.display = '';
+            $('intensity-wrap').style.display = '';
+            const i = Number($('intensity').value);
+            showIntensity(i);
+            buildTrack(i);
             $('hint').className = 'hint';
             $('hint').textContent = 'Leave blank to start now, or pick an earlier time today.';
             $('started').textContent = '';
@@ -405,6 +438,7 @@
             if (!confirm('Stop and reset the journey?')) return;
             start = null;
             localStorage.removeItem(KEY);
+            localStorage.removeItem(IKEY);
             return render();
         }
         const val = $('start-time').value;
@@ -421,7 +455,9 @@
             chosen = d.getTime();
         }
         start = chosen;
+        intensity = Number($('intensity').value);
         localStorage.setItem(KEY, String(start));
+        localStorage.setItem(IKEY, String(intensity));
         $('start-time').value = '';
         render();
     });
